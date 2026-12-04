@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app import db
 from app.models import ReceiptRequest, VoidRequest, parse_iso_date
+from app.notes import thank_you_note
 from app.pdf import render_receipt_pdf
 from app.services import BASE_DIR, OUTPUT_DIR, build_context, render_receipt
 from app.utils import round_money
@@ -65,6 +66,10 @@ def health():
 def create_receipt(request: ReceiptRequest):
     data = request.model_dump()
 
+    # Written before the database work starts: the transaction holds the write
+    # lock, and a model call must not be inside it. The note always exists -
+    # a fixed sentence when no model is set up - so it never blocks a receipt.
+    note = thank_you_note(data)
     pdf_path = None
 
     def render(receipt_no):
@@ -72,6 +77,7 @@ def create_receipt(request: ReceiptRequest):
         # either has its documents and its row, or has neither.
         nonlocal pdf_path
         ctx = build_context(data, receipt_no)
+        ctx["thank_you_note"] = note
         docx_path = render_receipt(ctx)
         if data.get("pdf"):
             pdf_path = render_receipt_pdf(docx_path, OUTPUT_DIR / f"{receipt_no}.pdf")
@@ -83,6 +89,7 @@ def create_receipt(request: ReceiptRequest):
         "payable": ctx["payable_display"],
         "file": str(path),
         "pdf": str(pdf_path) if pdf_path else None,
+        "thank_you_note": ctx["thank_you_note"],
     }
 
 

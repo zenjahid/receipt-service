@@ -37,6 +37,10 @@ def build_context(data, receipt_no):
         "donation_date_iso": data["donation_date"],
         "payment_method": data["payment_method"].upper(),
         "notes": (data.get("notes") or "").strip(),
+        # The endpoint fills this in with the thank-you sentence (or the fixed
+        # one); empty here, so the template's block is skipped for a caller
+        # that only wanted the receipt.
+        "thank_you_note": "",
         "lines": lines,
         "subtotal": format_money(subtotal),
         "discount_percent": data.get("discount_percent") or 0,
