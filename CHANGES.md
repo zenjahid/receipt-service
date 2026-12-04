@@ -44,13 +44,23 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after these fixes:** 10 of 12 tests pass. The two failures are the unreported bugs below, not regressions.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 tests pass.
+
+## Part 2: unreported bugs fixed
+
+### Unreported bug 1 — a donor's second receipt shows the first donation
+- **Where:** `app/services.py`, `_CONTEXT_CACHE` and `build_context()`.
+- **Why:** the whole context was cached in a module-level dictionary keyed by the donor's name, and returned on the next request. A receipt depends on the **donation**, not the donor, so the second donation was never calculated — only the receipt number changed. Two different donors with the same name also shared each other's data, and the dictionary grew without limit.
+- **How:** removed the cache; every request now builds its own context.
+
+### Unreported bug 2 — money rounds half to even instead of half up
+- **Where:** `app/utils.py`, `apply_discount()` and `format_money()`.
+- **Why:** `round()` works on binary floats, so `2.675` is stored just below the midpoint and rounds down to `2.67`; on an exact tie it also rounds half to even rather than up. The displayed figure and the stored figure could disagree.
+- **How:** a `_round_money()` helper rounds with `Decimal(str(amount))` and `ROUND_HALF_UP`; `apply_discount()` does its arithmetic in `Decimal` and both functions round through the helper.
 
 ## Part 2: further problems found (not yet fixed)
 
 - **Security — `/files` serves any file on the machine.** `app/main.py:33-36` passes the caller's `name` straight into `OUTPUT_DIR / name` with no check. `GET /files?name=../README.md` returns the repository README with HTTP 200; an absolute path would read any file the process can open. A missing file also raises an unhandled error and returns 500 instead of 404. *Planned fix:* accept a bare file name only, resolve it, require it to stay inside `output/`, and return 404 when absent.
-- **`_CONTEXT_CACHE` returns the previous donation.** `app/services.py:21` caches the whole context under the donor's name, so a donor's second receipt shows the first receipt's amounts, and two different donors with the same name share data. *Planned fix:* remove the cache.
-- **Money rounds half-to-even.** `round()` turns 2.675 into 2.67 because of binary floats; the finance team expects 2.68. *Planned fix:* `Decimal` with `ROUND_HALF_UP`.
 - **Amount in words drops the paisa** (`1015.50` prints "One Thousand Fifteen Only") **and crashes at 1,000,000** (`IndexError` — the function has a thousands group but no millions). *Planned fix:* make the words agree with the printed figure and handle larger amounts.
 - **Duplicate receipt numbers are not prevented.** The schema has no `UNIQUE` on `receipt_no`, and number allocation and insert are separate connections, so two simultaneous requests can receive the same number. The legacy database already contains four different donations all numbered `YASS-R-1000`, all pointing at the same file — three donors' documents were overwritten. *Planned fix:* add `UNIQUE` after the data is repaired, and allocate and insert in one transaction.
 - **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time, which will matter for the finance report; API responses expose absolute server paths.
