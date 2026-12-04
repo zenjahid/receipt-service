@@ -71,7 +71,12 @@ def init_db(db_path=None):
     conn.close()
 
 
-def _next_number(conn):
+def next_number(conn):
+    """The next free receipt number for an open connection.
+
+    Public because the repair script has to allocate numbers inside its own
+    transaction; it must use this rule, not a copy of it.
+    """
     row = conn.execute(
         "SELECT MAX(CAST(SUBSTR(receipt_no, ?) AS INTEGER)) AS last FROM receipts",
         (len(PREFIX) + 1,),
@@ -85,7 +90,7 @@ def next_receipt_number(db_path=None):
     """Return the next receipt number, e.g. YASS-R-1001."""
     conn = get_connection(db_path)
     try:
-        return _next_number(conn)
+        return next_number(conn)
     finally:
         conn.close()
 
@@ -102,7 +107,7 @@ def create_receipt(render, db_path=None):
     conn = get_connection(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        receipt_no = _next_number(conn)
+        receipt_no = next_number(conn)
         ctx, path = render(receipt_no)
         conn.execute(
             "INSERT INTO receipts "
