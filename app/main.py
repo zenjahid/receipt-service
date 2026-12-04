@@ -21,10 +21,12 @@ def health():
 @app.post("/receipts")
 def create_receipt(request: ReceiptRequest):
     data = request.model_dump()
-    receipt_no = db.next_receipt_number()
-    ctx = build_context(data, receipt_no)
-    path = render_receipt(ctx)
-    db.save_receipt(receipt_no, ctx["donor_name"], ctx["payment_method"], ctx["payable"], str(path))
+
+    def render(receipt_no):
+        ctx = build_context(data, receipt_no)
+        return ctx, render_receipt(ctx)
+
+    receipt_no, ctx, path = db.create_receipt(render)
     return {"receipt_no": receipt_no, "payable": ctx["payable_display"], "file": str(path)}
 
 

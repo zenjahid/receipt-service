@@ -29,21 +29,73 @@ def init_db(db_path=None):
         )
         """
     )
+    # A clean database gets a UNIQUE guard on the number. The legacy database
+    # already holds four rows numbered YASS-R-1000, so creating the index there
+    # would stop the service from starting; it can be added once the migration
+    # has repaired those rows.
+    duplicate = conn.execute(
+        "SELECT receipt_no FROM receipts GROUP BY receipt_no HAVING COUNT(*) > 1 LIMIT 1"
+    ).fetchone()
+    if duplicate is None:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_receipts_receipt_no ON receipts (receipt_no)"
+        )
     conn.commit()
     conn.close()
+
+
+def _next_number(conn):
+    row = conn.execute(
+        "SELECT MAX(CAST(SUBSTR(receipt_no, ?) AS INTEGER)) AS last FROM receipts",
+        (len(PREFIX) + 1,),
+    ).fetchone()
+    if not row["last"]:
+        return f"{PREFIX}1"
+    return f"{PREFIX}{int(row['last']) + 1}"
 
 
 def next_receipt_number(db_path=None):
     """Return the next receipt number, e.g. YASS-R-1001."""
     conn = get_connection(db_path)
-    row = conn.execute(
-        "SELECT MAX(CAST(SUBSTR(receipt_no, ?) AS INTEGER)) AS last FROM receipts",
-        (len(PREFIX) + 1,),
-    ).fetchone()
-    conn.close()
-    if not row["last"]:
-        return f"{PREFIX}1"
-    return f"{PREFIX}{int(row['last']) + 1}"
+    try:
+        return _next_number(conn)
+    finally:
+        conn.close()
+
+
+def create_receipt(render, db_path=None):
+    """Allocate a number, render the document and store the row atomically.
+
+    ``render(receipt_no)`` must return ``(context, path)``. The number lookup
+    and the INSERT share one ``BEGIN IMMEDIATE`` transaction, which SQLite uses
+    to serialise writers, so two simultaneous requests cannot read the same
+    last number. If rendering fails the transaction is rolled back and the
+    number is not consumed.
+    """
+    conn = get_connection(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        receipt_no = _next_number(conn)
+        ctx, path = render(receipt_no)
+        conn.execute(
+            "INSERT INTO receipts (receipt_no, donor_name, payment_method, total, file_path, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                receipt_no,
+                ctx["donor_name"],
+                ctx["payment_method"],
+                ctx["payable"],
+                str(path),
+                datetime.now().isoformat(),
+            ),
+        )
+        conn.commit()
+        return receipt_no, ctx, path
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def save_receipt(receipt_no, donor_name, payment_method, total, file_path, db_path=None):
