@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix and 3 for receipt numbering — 24 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering and 3 for XML escaping — 27 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -72,6 +72,11 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Where:** `app/db.py`, `next_receipt_number()` and `save_receipt()`; used separately by `app/main.py`, `create_receipt()`.
 - **Why:** the next number was read in one connection and transaction, the Word file was rendered (tens of milliseconds), and the row was inserted in a different connection. Two requests that arrived together both read the same `MAX` and both wrote it. Nothing in the schema stopped them either: `receipt_no` had no `UNIQUE` constraint. This already happened in production — the legacy database has four different donations all numbered `YASS-R-1000`, all pointing at the same file, so three donors' documents were overwritten. A test with eight simultaneous requests under the old pattern gave eight rows, all numbered `YASS-R-1`.
 - **How:** a new `db.create_receipt()` does the number lookup, the rendering and the `INSERT` inside one `BEGIN IMMEDIATE` transaction. SQLite then serialises the writers, so the second request waits, re-reads the committed number and takes the next one; if rendering fails the whole transaction is rolled back and the number is not consumed. `POST /receipts` now uses it. `init_db()` adds a `UNIQUE` index on clean databases; on the legacy database the index is skipped because the duplicate rows already exist (otherwise the service would refuse to start), and it can be added once the migration has repaired them. Three tests added in `tests/test_receipt_numbering.py`.
+
+### Unreported bug 6 — "&" or "<" in a name or note corrupts the Word receipt
+- **Where:** `app/services.py`, `render_receipt()`.
+- **Why:** docxtpl substitutes the context values into `word/document.xml` as raw text, and autoescaping was off. So `&` and `<` reached the XML as syntax instead of as text: `"A & B"` printed as `"A  B"`, `"P & Q"` printed as `"P  Q"`, and a value such as `"A & B <C>"` swallowed everything after the donor line — the payment method, amount payable and amount in words all disappeared from the document. Any donor whose name contains `&` received a damaged financial receipt.
+- **How:** the template is rendered with `doc.render(ctx, autoescape=True)`, which escapes values before they enter the XML. The same inputs now print exactly as typed and every later field survives. Three tests added in `tests/test_document_escaping.py`.
 
 ## Part 2: further problems found (not yet fixed)
 
