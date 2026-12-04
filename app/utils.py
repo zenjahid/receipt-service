@@ -20,7 +20,7 @@ def apply_discount(subtotal, discount_percent):
     """Return the amount payable after the discount, rounded to 2 decimals."""
     if not discount_percent:
         return round(subtotal, 2)
-    return round(subtotal * discount_percent / 100, 2)
+    return round(subtotal - subtotal * discount_percent / 100, 2)
 
 
 def format_money(amount):
