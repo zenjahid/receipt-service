@@ -8,7 +8,7 @@ from app.utils import (
     amount_in_words,
     apply_discount,
     calculate_subtotal,
-    format_bdt,
+    format_money,
     line_total,
     parse_date,
 )
@@ -33,8 +33,8 @@ def build_context(data, receipt_no):
         lines.append({
             "purpose": l["purpose"],
             "quantity": l["quantity"],
-            "unit_amount": format_bdt(l["amount"]),
-            "line_total": format_bdt(line_total(l)),
+            "unit_amount": format_money(l["amount"]),
+            "line_total": format_money(line_total(l)),
         })
     subtotal = calculate_subtotal(data["lines"])
     payable = apply_discount(subtotal, data.get("discount_percent"))
@@ -46,10 +46,10 @@ def build_context(data, receipt_no):
         "payment_method": data["payment_method"].upper(),
         "notes": data["notes"].strip(),
         "lines": lines,
-        "subtotal": format_bdt(subtotal),
+        "subtotal": format_money(subtotal),
         "discount_percent": data.get("discount_percent") or 0,
         "payable": payable,
-        "payable_display": format_bdt(payable),
+        "payable_display": format_money(payable),
         "payable_words": amount_in_words(payable),
     }
     _CONTEXT_CACHE[key] = ctx
