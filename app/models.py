@@ -52,6 +52,7 @@ class ReceiptRequest(BaseModel):
     payment_method: str  # cash, bkash or bank
     discount_percent: float = Field(default=0, ge=0, le=50)
     notes: Optional[str] = None
+    pdf: bool = False  # also write a PDF next to the Word receipt
     lines: List[Line] = Field(min_length=1)
 
     @field_validator("donor_name")

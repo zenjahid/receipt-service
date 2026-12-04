@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation, 7 for voiding/migration, 12 for the finance report and 8 for the download endpoint — 78 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation, 7 for voiding/migration, 12 for the finance report, 8 for the download endpoint and 5 for the PDF output — 83 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -110,6 +110,15 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **What:** the endpoint sends the Word file belonging to a receipt number, as an attachment named `<receipt_no>.docx`. An unknown number returns 404 `receipt not found`; a receipt whose file is not on disk returns 404 `receipt file is missing` — the legacy rows are in that position, because none of their files exist in this repository. A voided receipt still downloads: the record and its document are deliberately kept. `/files` keeps working exactly as before, and its four security tests still pass. Eight tests added in `tests/test_download.py`.
 - **How:** the endpoint looks the row up, then resolves the stored `file_path` through `_output_file()`, which accepts both shapes in the database — old rows hold `output/YASS-R-997.docx`, relative to the project, and new rows hold an absolute path — and refuses anything that does not resolve to a real file inside `output/`. That is the same containment rule `/files` uses, now written once, so a wrong or hostile `file_path` in a row cannot make either endpoint serve another file (three tests cover exactly that). The file name comes from the receipt number rather than from the stored path, so the download cannot be steered by column contents either.
 
+## Bonus
+
+### Bonus 1 — a PDF alongside the Word receipt (done)
+- **Where:** new `app/pdf.py`; `app/models.py` (`ReceiptRequest.pdf`); `app/main.py` (`create_receipt()`); `requirements.txt`.
+- **What:** `POST /receipts` accepts an optional `"pdf": true`. The reply then carries that receipt's `.pdf` path next to the `.docx`, and `/files?name=YASS-R-1001.pdf` serves it. Without the flag nothing changes: the reply says `"pdf": null` and no PDF is written. The `.docx` download from task 5 is untouched. Five tests added in `tests/test_pdf.py`.
+- **How:** the PDF is built from the `.docx` the service has just written — python-docx walks the paragraphs and the table in document order and ReportLab lays them out — so the template stays the only place where a receipt's wording lives and the two formats cannot drift apart. Values are escaped before they reach ReportLab for the same reason the template is rendered with `autoescape`: a donor named `A & B <C>` produces a valid PDF with the name intact (one test covers it). The PDF is written inside the same transaction as the Word file and the row, so a PDF failure rolls the whole receipt back and burns no number (also tested): the endpoint answers 500 and the next receipt still gets `YASS-R-1`.
+- **The new dependency, and why:** `reportlab`, a pure-Python PDF writer, is the one thing added to `requirements.txt`. Nothing standard can produce a PDF, this machine has no `docx`→PDF converter (no LibreOffice, no pandoc), and converting through Word would force everyone who runs the repository to have Word installed — the opposite of a backend service.
+- **Trade-off, stated plainly:** ReportLab does not import the Word template's styling, so the PDF has its own simple layout (A4, Helvetica, the same rows and values) rather than reproducing the template font-for-font.
+
 ## How the two submission files were produced
 
 Both come from the real service, not from a script. Copy the production database into place, start the app, create one receipt, then read the report:
@@ -128,4 +137,5 @@ The receipt (`output/YASS-R-1001.docx`) shows the tax exemption line, `2 x 1,015
 ## Notes on the environment
 
 - The application runs on Python 3.14 in the project's `.venv`.
+- `pip install -r requirements.txt` is enough: the only dependency added for the bonus PDF is `reportlab`.
 - `receipts.db` and generated files in `output/` are ignored by Git; the sample database is read from `sample_data/legacy_receipts.db`.

@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app import db
 from app.models import ReceiptRequest, VoidRequest, parse_iso_date
+from app.pdf import render_receipt_pdf
 from app.services import BASE_DIR, OUTPUT_DIR, build_context, render_receipt
 from app.utils import round_money
 
@@ -64,12 +65,25 @@ def health():
 def create_receipt(request: ReceiptRequest):
     data = request.model_dump()
 
+    pdf_path = None
+
     def render(receipt_no):
+        # Both files are written inside the database transaction, so a receipt
+        # either has its documents and its row, or has neither.
+        nonlocal pdf_path
         ctx = build_context(data, receipt_no)
-        return ctx, render_receipt(ctx)
+        docx_path = render_receipt(ctx)
+        if data.get("pdf"):
+            pdf_path = render_receipt_pdf(docx_path, OUTPUT_DIR / f"{receipt_no}.pdf")
+        return ctx, docx_path
 
     receipt_no, ctx, path = db.create_receipt(render)
-    return {"receipt_no": receipt_no, "payable": ctx["payable_display"], "file": str(path)}
+    return {
+        "receipt_no": receipt_no,
+        "payable": ctx["payable_display"],
+        "file": str(path),
+        "pdf": str(pdf_path) if pdf_path else None,
+    }
 
 
 @app.get("/receipts")
