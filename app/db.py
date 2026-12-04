@@ -36,12 +36,14 @@ def init_db(db_path=None):
 def next_receipt_number(db_path=None):
     """Return the next receipt number, e.g. YASS-R-1001."""
     conn = get_connection(db_path)
-    row = conn.execute("SELECT MAX(receipt_no) AS last FROM receipts").fetchone()
+    row = conn.execute(
+        "SELECT MAX(CAST(SUBSTR(receipt_no, ?) AS INTEGER)) AS last FROM receipts",
+        (len(PREFIX) + 1,),
+    ).fetchone()
     conn.close()
     if not row["last"]:
         return f"{PREFIX}1"
-    last = int(row["last"].replace(PREFIX, ""))
-    return f"{PREFIX}{last + 1}"
+    return f"{PREFIX}{int(row['last']) + 1}"
 
 
 def save_receipt(receipt_no, donor_name, payment_method, total, file_path, db_path=None):
