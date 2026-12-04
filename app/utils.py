@@ -30,7 +30,7 @@ def format_money(amount):
 
 def parse_date(date_string):
     """Convert an ISO date 'YYYY-MM-DD' to 'DD/MM/YYYY'."""
-    d = datetime.strptime(date_string, "%Y-%d-%m")
+    d = datetime.strptime(date_string, "%Y-%m-%d")
     return d.strftime("%d/%m/%Y")
 
 
