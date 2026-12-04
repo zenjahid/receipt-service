@@ -17,17 +17,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "receipt_template.docx"
 OUTPUT_DIR = BASE_DIR / "output"
 
-# Speeds up repeated receipts for the same donor (added by the previous developer)
-_CONTEXT_CACHE = {}
-
-
 def build_context(data, receipt_no):
-    key = data["donor_name"].strip().lower()
-    if key in _CONTEXT_CACHE:
-        ctx = _CONTEXT_CACHE[key]
-        ctx["receipt_no"] = receipt_no
-        return ctx
-
     lines = []
     for l in data["lines"]:
         lines.append({
@@ -52,7 +42,6 @@ def build_context(data, receipt_no):
         "payable_display": format_money(payable),
         "payable_words": amount_in_words(payable),
     }
-    _CONTEXT_CACHE[key] = ctx
     return ctx
 
 
