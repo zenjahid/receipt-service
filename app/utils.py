@@ -1,7 +1,7 @@
 """Money, date and wording helpers for donation receipts."""
 
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
 TEENS = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
@@ -57,15 +57,36 @@ def _below_thousand(n):
     return " ".join(w for w in words if w)
 
 
+_SCALES = ["", " Thousand", " Million", " Billion", " Trillion"]
+
+
 def amount_in_words(amount):
-    """1050 -> 'Taka One Thousand Fifty Only' (paisa are ignored)."""
-    n = int(amount)
-    if n == 0:
+    """1050 -> 'Taka One Thousand Fifty Only'; 1015.5 -> '... Fifteen and Fifty Paisa Only'."""
+    try:
+        value = _round_money(amount)
+    except InvalidOperation:
+        raise ValueError("amount is too large")
+    if value < 0:
+        raise ValueError("amount cannot be negative")
+
+    taka = int(value)
+    paisa = int((value - taka) * 100)
+    if taka == 0 and paisa == 0:
         return "Taka Zero Only"
+
     parts = []
-    if n >= 1000:
-        parts.append(_below_thousand(n // 1000) + " Thousand")
-        n %= 1000
-    if n:
-        parts.append(_below_thousand(n))
-    return "Taka " + " ".join(parts) + " Only"
+    n = taka
+    scale = 0
+    while n:
+        group = n % 1000
+        if group:
+            if scale >= len(_SCALES):
+                raise ValueError("amount is too large")
+            parts.insert(0, _below_thousand(group) + _SCALES[scale])
+        n //= 1000
+        scale += 1
+
+    words = "Taka " + " ".join(parts) if parts else "Taka Zero"
+    if paisa:
+        words += " and " + _below_thousand(paisa) + " Paisa"
+    return words + " Only"

@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 new tests added for the `/files` fix — 16 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix and 5 for the amount-in-words fix — 21 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -63,9 +63,13 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the caller's `name` was joined onto `OUTPUT_DIR` with no check at all. A path join is not a security check: `..` segments climb out of the folder, and an absolute path (`C:/Windows/win.ini`, `/etc/passwd`) replaces the base path entirely. Windows accepts both `/` and `\`, and the query string is URL-decoded, so encoded separators arrive the same way. `FileResponse` then served whatever existed at the resulting path — including `sample_data/legacy_receipts.db`.
 - **How:** reject any name that is not a bare file name (`Path(name).name != name`), resolve the path, require it to stay inside `output/`, and return 404 (not 500) when the file is missing or the path is a directory. Four tests added in `tests/test_files_security.py`.
 
+### Unreported bug 4 — amount in words crashes at one million and drops the paisa
+- **Where:** `app/utils.py`, `amount_in_words()`.
+- **Why:** the function had only a thousands group, so for one million `_below_thousand()` was called with 1000 and `ONES[10]` raised `IndexError`. It also used `int(amount)`, silently discarding paisa, so a receipt showing `1,015.50` said "One Thousand Fifteen Only" — the words contradicted the figure. Negative amounts produced `"Taka  Only"`, and very large values could raise `InvalidOperation` instead of a clear error.
+- **How:** the number is split into groups of three with Thousand / Million / Billion / Trillion names; the rounded paisa (if any) are written as "and Fifty Paisa"; negative or unrepresentably large amounts raise `ValueError` instead of producing nonsense or an `IndexError`. Five tests added in `tests/test_amount_in_words_extra.py`; the original wording for whole amounts is unchanged.
+
 ## Part 2: further problems found (not yet fixed)
 
-- **Amount in words drops the paisa** (`1015.50` prints "One Thousand Fifteen Only") **and crashes at 1,000,000** (`IndexError` — the function has a thousands group but no millions). *Planned fix:* make the words agree with the printed figure and handle larger amounts.
 - **Duplicate receipt numbers are not prevented.** The schema has no `UNIQUE` on `receipt_no`, and number allocation and insert are separate connections, so two simultaneous requests can receive the same number. The legacy database already contains four different donations all numbered `YASS-R-1000`, all pointing at the same file — three donors' documents were overwritten. *Planned fix:* add `UNIQUE` after the data is repaired, and allocate and insert in one transaction.
 - **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time, which will matter for the finance report; API responses expose absolute server paths.
 
