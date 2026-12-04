@@ -9,7 +9,7 @@ TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eight
 
 def line_total(line):
     """Total for one receipt line (amount x quantity)."""
-    return line["amount"]
+    return line["amount"] * line["quantity"]
 
 
 def calculate_subtotal(lines):
