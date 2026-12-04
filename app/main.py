@@ -8,11 +8,30 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app import db
 from app.models import ReceiptRequest, VoidRequest, parse_iso_date
-from app.services import OUTPUT_DIR, build_context, render_receipt
+from app.services import BASE_DIR, OUTPUT_DIR, build_context, render_receipt
 from app.utils import round_money
 
 app = FastAPI(title="Donation Receipt Service")
 OUTPUT_ROOT = OUTPUT_DIR.resolve()
+
+
+def _output_file(stored):
+    """Resolve a stored receipt path to a real file inside ``output/``, or None.
+
+    Rows written before this change hold a path relative to the project
+    (``output/YASS-R-997.docx``); newer rows hold an absolute one. Both are
+    resolved and then confined to ``output/``, so a wrong or hostile value in
+    the database cannot make the service hand out another file.
+    """
+    if not stored:
+        return None
+    path = Path(stored)
+    if not path.is_absolute():
+        path = BASE_DIR / path
+    path = path.resolve()
+    if not path.is_relative_to(OUTPUT_ROOT) or not path.is_file():
+        return None
+    return path
 
 db.init_db()
 
@@ -86,12 +105,24 @@ def donations_report(from_: str = Query(alias="from"), to: str = Query()):
     return report
 
 
+@app.get("/receipts/{receipt_no}/download")
+def download_receipt(receipt_no: str):
+    """Send the Word file of one receipt. A voided receipt still has its file."""
+    row = db.get_receipt(receipt_no)
+    if row is None:
+        raise HTTPException(status_code=404, detail="receipt not found")
+    path = _output_file(row["file_path"])
+    if path is None:
+        raise HTTPException(status_code=404, detail="receipt file is missing")
+    return FileResponse(path, filename=f"{receipt_no}.docx")
+
+
 @app.get("/files")
 def get_file(name: str):
     """Download a generated receipt by its file name, e.g. /files?name=YASS-R-12.docx"""
     if Path(name).name != name:
         raise HTTPException(status_code=404)
-    path = (OUTPUT_DIR / name).resolve()
-    if not path.is_relative_to(OUTPUT_ROOT) or not path.is_file():
+    path = _output_file(OUTPUT_DIR / name)
+    if path is None:
         raise HTTPException(status_code=404)
     return FileResponse(path)

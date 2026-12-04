@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation, 7 for voiding/migration and 12 for the finance report — 70 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation, 7 for voiding/migration, 12 for the finance report and 8 for the download endpoint — 78 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -105,8 +105,10 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why the schema had to change first:** the report is about *donations*, but the table only ever stored `created_at`. Filtering on that would put a receipt issued today for a September donation into December, and the range in the submission brief would be wrong. So `init_db()` now also adds a `donation_date` column, and the same migration fills old rows with the day they were recorded (`date(created_at)`) — the only date the legacy rows have. New receipts store the requested date. Nothing is guessed for a row whose `created_at` is unreadable; the `date()` call returns NULL there and the row is left alone.
 - **How:** `donation_report()` does the counting, the grouping and the summing in a single SQL statement, as required: a `VALUES` list of the three methods is `LEFT JOIN`ed to `receipts` with `status = 'active'` and the date range in the join condition, so a voided or out-of-range row cannot reach a total, and `GROUP BY` produces one row per method. `LOWER(payment_method)` groups the legacy upper-case rows (`CASH`, `BKASH`, `BANK` — the old code stored `payment_method.upper()`) with the lower-case values, which is also why the report answers in the lower-case names the API accepts. Totals are rounded to 2 decimals with the same half-up helper the receipts use, so the report cannot show `0.30000000000000004`. An index on `donation_date` supports the range scan. `parse_iso_date()` is shared with the request model, so both reject the same input with the same message.
 
-### Task 5 (not started)
-`GET /receipts/{receipt_no}/download` is still to do. `/files` was already made safe as unreported bug 3.
+### Task 5 — download one receipt (done)
+- **Where:** `app/main.py` (new `GET /receipts/{receipt_no}/download`, new `_output_file()` helper, `get_file()` now uses it).
+- **What:** the endpoint sends the Word file belonging to a receipt number, as an attachment named `<receipt_no>.docx`. An unknown number returns 404 `receipt not found`; a receipt whose file is not on disk returns 404 `receipt file is missing` — the legacy rows are in that position, because none of their files exist in this repository. A voided receipt still downloads: the record and its document are deliberately kept. `/files` keeps working exactly as before, and its four security tests still pass. Eight tests added in `tests/test_download.py`.
+- **How:** the endpoint looks the row up, then resolves the stored `file_path` through `_output_file()`, which accepts both shapes in the database — old rows hold `output/YASS-R-997.docx`, relative to the project, and new rows hold an absolute path — and refuses anything that does not resolve to a real file inside `output/`. That is the same containment rule `/files` uses, now written once, so a wrong or hostile `file_path` in a row cannot make either endpoint serve another file (three tests cover exactly that). The file name comes from the receipt number rather than from the stored path, so the download cannot be steered by column contents either.
 
 ## How the two submission files were produced
 
