@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping and 3 for the tax line — 30 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line and 21 for input validation — 51 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -89,8 +89,13 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **What:** `tax_certificate_no` is an optional field. If a value is given, the receipt prints `Tax Exemption Certificate No: <value>` directly under the donor name. If it is missing or blank, the line does not exist at all — no empty line and no "None". Three tests added in `tests/test_tax_certificate.py`.
 - **How:** the model has the new optional field, `build_context()` strips it into the context, and a `{%p if tax_certificate_no %}` block was inserted into the template right after the "Received with thanks from" paragraph, copying that paragraph's formatting. docxtpl removes the three block paragraphs entirely when the value is empty.
 
-### Tasks 2–5 (not started)
-Input validation, voiding with migration, the finance report and `GET /receipts/{receipt_no}/download` are still to do.
+### Task 2 — input validation (done)
+- **Where:** `app/models.py` (`Line`, `ReceiptRequest`) and `app/main.py` (validation-error handler).
+- **What:** requests are checked before anything is written. `donor_name` cannot be blank (surrounding spaces are removed). `email`, if given, must look like `name@example.com`. `donation_date` must be a real, zero-padded `YYYY-MM-DD` date, not in the future and not before 1900 (a sanity bound). `payment_method` must be `cash`, `bkash` or `bank`, in any case. `discount_percent` must be between 0 and 50. Every line needs a non-blank purpose, `amount > 0` and `quantity >= 1`, and `lines` cannot be empty. Amounts are capped so the total stays below `10^15` — the largest value `amount_in_words()` can name — so an accepted request cannot reach the old 500 paths. Invalid requests return 422 with a clear message; `sample_data/receipt_invalid.json` now returns 422. Twenty-one tests added in `tests/test_validation.py`.
+- **How:** Pydantic `field_validator`s and `Field` bounds on the model, plus a model-level total check and `allow_inf_nan=False`. A request containing `NaN` or `Infinity` exposed a second problem: Pydantic puts the offending value into the error details, and the default handler then failed while serialising the 422 body, producing a 500. A `RequestValidationError` handler now turns non-finite floats into strings, so the response is always a 422.
+
+### Tasks 3–5 (not started)
+Voiding with migration, the finance report and `GET /receipts/{receipt_no}/download` are still to do.
 
 ## Notes on the environment
 
