@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 tests pass.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 new tests added for the `/files` fix — 16 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -58,9 +58,13 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** `round()` works on binary floats, so `2.675` is stored just below the midpoint and rounds down to `2.67`; on an exact tie it also rounds half to even rather than up. The displayed figure and the stored figure could disagree.
 - **How:** a `_round_money()` helper rounds with `Decimal(str(amount))` and `ROUND_HALF_UP`; `apply_discount()` does its arithmetic in `Decimal` and both functions round through the helper.
 
+### Unreported bug 3 — `/files` can serve any file on the machine (security)
+- **Where:** `app/main.py`, `get_file()`.
+- **Why:** the caller's `name` was joined onto `OUTPUT_DIR` with no check at all. A path join is not a security check: `..` segments climb out of the folder, and an absolute path (`C:/Windows/win.ini`, `/etc/passwd`) replaces the base path entirely. Windows accepts both `/` and `\`, and the query string is URL-decoded, so encoded separators arrive the same way. `FileResponse` then served whatever existed at the resulting path — including `sample_data/legacy_receipts.db`.
+- **How:** reject any name that is not a bare file name (`Path(name).name != name`), resolve the path, require it to stay inside `output/`, and return 404 (not 500) when the file is missing or the path is a directory. Four tests added in `tests/test_files_security.py`.
+
 ## Part 2: further problems found (not yet fixed)
 
-- **Security — `/files` serves any file on the machine.** `app/main.py:33-36` passes the caller's `name` straight into `OUTPUT_DIR / name` with no check. `GET /files?name=../README.md` returns the repository README with HTTP 200; an absolute path would read any file the process can open. A missing file also raises an unhandled error and returns 500 instead of 404. *Planned fix:* accept a bare file name only, resolve it, require it to stay inside `output/`, and return 404 when absent.
 - **Amount in words drops the paisa** (`1015.50` prints "One Thousand Fifteen Only") **and crashes at 1,000,000** (`IndexError` — the function has a thousands group but no millions). *Planned fix:* make the words agree with the printed figure and handle larger amounts.
 - **Duplicate receipt numbers are not prevented.** The schema has no `UNIQUE` on `receipt_no`, and number allocation and insert are separate connections, so two simultaneous requests can receive the same number. The legacy database already contains four different donations all numbered `YASS-R-1000`, all pointing at the same file — three donors' documents were overwritten. *Planned fix:* add `UNIQUE` after the data is repaired, and allocate and insert in one transaction.
 - **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time, which will matter for the finance report; API responses expose absolute server paths.
