@@ -102,3 +102,15 @@ class ReceiptRequest(BaseModel):
         if total >= MAX_TOTAL:
             raise ValueError("total amount is too large to write out")
         return self
+
+
+class VoidRequest(BaseModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("reason cannot be blank")
+        return value

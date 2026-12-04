@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line and 21 for input validation — 51 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation and 7 for voiding/migration — 58 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -94,8 +94,13 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **What:** requests are checked before anything is written. `donor_name` cannot be blank (surrounding spaces are removed). `email`, if given, must look like `name@example.com`. `donation_date` must be a real, zero-padded `YYYY-MM-DD` date, not in the future and not before 1900 (a sanity bound). `payment_method` must be `cash`, `bkash` or `bank`, in any case. `discount_percent` must be between 0 and 50. Every line needs a non-blank purpose, `amount > 0` and `quantity >= 1`, and `lines` cannot be empty. Amounts are capped so the total stays below `10^15` — the largest value `amount_in_words()` can name — so an accepted request cannot reach the old 500 paths. Invalid requests return 422 with a clear message; `sample_data/receipt_invalid.json` now returns 422. Twenty-one tests added in `tests/test_validation.py`.
 - **How:** Pydantic `field_validator`s and `Field` bounds on the model, plus a model-level total check and `allow_inf_nan=False`. A request containing `NaN` or `Infinity` exposed a second problem: Pydantic puts the offending value into the error details, and the default handler then failed while serialising the 422 body, producing a 500. A `RequestValidationError` handler now turns non-finite floats into strings, so the response is always a 422.
 
-### Tasks 3–5 (not started)
-Voiding with migration, the finance report and `GET /receipts/{receipt_no}/download` are still to do.
+### Task 3 — voiding receipts, with automatic migration (done)
+- **Where:** `app/db.py` (`init_db()`, new `void_receipt()`), `app/models.py` (`VoidRequest`), `app/main.py` (`POST /receipts/{receipt_no}/void`).
+- **What:** a void keeps the row and its number; `status` becomes `void`, and the required `reason` and `voided_at` are stored. An unknown receipt returns 404, one that is already void returns 409, and a missing or blank reason returns 422. The number is never reused because numbering still counts every row, void or active. When the app starts with an old-schema database, the three new columns are added in place; every existing row survives and becomes `active`. Seven tests added in `tests/test_voiding.py`.
+- **How:** the migration inspects `PRAGMA table_info` and runs `ALTER TABLE receipts ADD COLUMN ...` only for missing columns (`status` has `DEFAULT 'active'`, so old rows are active); it is idempotent. Voiding is one `UPDATE ... WHERE receipt_no = ? AND status = 'active'`, and the row count decides between 200, 409 and 404.
+
+### Tasks 4–5 (not started)
+The finance report and `GET /receipts/{receipt_no}/download` are still to do.
 
 ## Notes on the environment
 

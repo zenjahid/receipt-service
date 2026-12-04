@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
 from app import db
-from app.models import ReceiptRequest
+from app.models import ReceiptRequest, VoidRequest
 from app.services import OUTPUT_DIR, build_context, render_receipt
 
 app = FastAPI(title="Donation Receipt Service")
@@ -55,6 +55,16 @@ def create_receipt(request: ReceiptRequest):
 @app.get("/receipts")
 def receipts():
     return db.list_receipts()
+
+
+@app.post("/receipts/{receipt_no}/void")
+def void_receipt(receipt_no: str, request: VoidRequest):
+    result = db.void_receipt(receipt_no, request.reason)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="receipt not found")
+    if result == "already_void":
+        raise HTTPException(status_code=409, detail="receipt is already void")
+    return db.get_receipt(receipt_no)
 
 
 @app.get("/files")

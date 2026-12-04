@@ -25,10 +25,24 @@ def init_db(db_path=None):
             payment_method TEXT NOT NULL,
             total REAL NOT NULL,
             file_path TEXT,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            void_reason TEXT,
+            voided_at TEXT
         )
         """
     )
+    # Upgrade databases created with the old schema. ALTER TABLE ADD COLUMN
+    # keeps every existing row; its DEFAULT makes old records active.
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(receipts)")}
+    if "status" not in columns:
+        conn.execute(
+            "ALTER TABLE receipts ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+        )
+    if "void_reason" not in columns:
+        conn.execute("ALTER TABLE receipts ADD COLUMN void_reason TEXT")
+    if "voided_at" not in columns:
+        conn.execute("ALTER TABLE receipts ADD COLUMN voided_at TEXT")
     # A clean database gets a UNIQUE guard on the number. The legacy database
     # already holds four rows numbered YASS-R-1000, so creating the index there
     # would stop the service from starting; it can be added once the migration
@@ -123,3 +137,26 @@ def get_receipt(receipt_no, db_path=None):
     row = conn.execute("SELECT * FROM receipts WHERE receipt_no = ?", (receipt_no,)).fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+def void_receipt(receipt_no, reason, db_path=None):
+    """Mark a receipt as void, keeping its row and number.
+
+    Returns "voided", "already_void" or "not_found".
+    """
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute(
+            "UPDATE receipts SET status = 'void', void_reason = ?, voided_at = ? "
+            "WHERE receipt_no = ? AND status = 'active'",
+            (reason, datetime.now().isoformat(), receipt_no),
+        )
+        conn.commit()
+        if cur.rowcount:
+            return "voided"
+        found = conn.execute(
+            "SELECT 1 FROM receipts WHERE receipt_no = ?", (receipt_no,)
+        ).fetchone()
+        return "already_void" if found else "not_found"
+    finally:
+        conn.close()
