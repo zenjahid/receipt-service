@@ -44,7 +44,7 @@ def build_context(data, receipt_no):
         "email": data.get("email") or "",
         "donation_date": parse_date(data["donation_date"]),
         "payment_method": data["payment_method"].upper(),
-        "notes": data["notes"].strip(),
+        "notes": (data.get("notes") or "").strip(),
         "lines": lines,
         "subtotal": format_money(subtotal),
         "discount_percent": data.get("discount_percent") or 0,
