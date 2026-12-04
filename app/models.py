@@ -12,6 +12,7 @@ class Line(BaseModel):
 class ReceiptRequest(BaseModel):
     donor_name: str
     email: Optional[str] = None
+    tax_certificate_no: Optional[str] = None
     donation_date: str  # ISO format: YYYY-MM-DD
     payment_method: str  # cash, bkash or bank
     discount_percent: float = 0

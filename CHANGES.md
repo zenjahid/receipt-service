@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering and 3 for XML escaping — 27 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping and 3 for the tax line — 30 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -84,7 +84,13 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 
 ## Part 3: extensions
 
-Status: **not started.** This section will list, for each of the five tasks (tax exemption line, input validation, voiding + migration, finance report, safe download) what was completed and what was not, as the README asks.
+### Task 1 — tax exemption line (done)
+- **Where:** `app/models.py` (`ReceiptRequest`), `app/services.py` (`build_context`), `templates/receipt_template.docx`.
+- **What:** `tax_certificate_no` is an optional field. If a value is given, the receipt prints `Tax Exemption Certificate No: <value>` directly under the donor name. If it is missing or blank, the line does not exist at all — no empty line and no "None". Three tests added in `tests/test_tax_certificate.py`.
+- **How:** the model has the new optional field, `build_context()` strips it into the context, and a `{%p if tax_certificate_no %}` block was inserted into the template right after the "Received with thanks from" paragraph, copying that paragraph's formatting. docxtpl removes the three block paragraphs entirely when the value is empty.
+
+### Tasks 2–5 (not started)
+Input validation, voiding with migration, the finance report and `GET /receipts/{receipt_no}/download` are still to do.
 
 ## Notes on the environment
 
