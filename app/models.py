@@ -14,6 +14,20 @@ MAX_TOTAL = 10 ** 15
 MIN_DATE = date(1900, 1, 1)
 
 
+def parse_iso_date(value, field):
+    """Return the ``date`` for a YYYY-MM-DD string, or raise ValueError.
+
+    Shared by the request model and the report endpoint, so both reject the
+    same input with the same message.
+    """
+    if not isinstance(value, str) or not DATE_RE.fullmatch(value):
+        raise ValueError(f"{field} must be YYYY-MM-DD")
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError(f"{field} must be a real date") from exc
+
+
 class Line(BaseModel):
     purpose: str
     amount: float = Field(gt=0, le=1_000_000_000)
@@ -71,12 +85,7 @@ class ReceiptRequest(BaseModel):
     @field_validator("donation_date")
     @classmethod
     def _real_date_not_in_the_future(cls, value):
-        if not DATE_RE.fullmatch(value):
-            raise ValueError("donation_date must be YYYY-MM-DD")
-        try:
-            parsed = datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError as exc:
-            raise ValueError("donation_date must be a real date") from exc
+        parsed = parse_iso_date(value, "donation_date")
         if parsed > date.today():
             raise ValueError("donation_date cannot be in the future")
         if parsed < MIN_DATE:

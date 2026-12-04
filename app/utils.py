@@ -30,6 +30,11 @@ def apply_discount(subtotal, discount_percent):
     return float(_round_money(payable))
 
 
+def round_money(amount):
+    """Round a money amount to 2 decimals, half up, as a float."""
+    return float(_round_money(amount))
+
+
 def format_money(amount):
     """1500.5 -> '1,500.50'"""
     return f"{_round_money(amount):,.2f}"

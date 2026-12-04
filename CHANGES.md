@@ -44,7 +44,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
 - **How:** renamed the template tag to `{{ line.line_total }}`.
 
-**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation and 7 for voiding/migration — 58 in total.
+**Test status after the eight reported fixes:** 10 of 12 tests passed; the two failures were unreported bugs, fixed below. With those fixed, all 12 original tests pass, plus 4 tests for the `/files` fix, 5 for the amount-in-words fix, 3 for receipt numbering, 3 for XML escaping, 3 for the tax line, 21 for input validation, 7 for voiding/migration and 12 for the finance report — 70 in total.
 
 ## Part 2: unreported bugs fixed
 
@@ -80,7 +80,7 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 
 ## Part 2: further problems found (not yet fixed)
 
-- **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time, which will matter for the finance report; API responses expose absolute server paths.
+- **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time (the finance report now filters on `donation_date`, so it no longer depends on it); API responses expose absolute server paths.
 
 ## Part 3: extensions
 
@@ -99,8 +99,29 @@ Each entry gives **where** the bug was, **why** it happened (the root cause, not
 - **What:** a void keeps the row and its number; `status` becomes `void`, and the required `reason` and `voided_at` are stored. An unknown receipt returns 404, one that is already void returns 409, and a missing or blank reason returns 422. The number is never reused because numbering still counts every row, void or active. When the app starts with an old-schema database, the three new columns are added in place; every existing row survives and becomes `active`. Seven tests added in `tests/test_voiding.py`.
 - **How:** the migration inspects `PRAGMA table_info` and runs `ALTER TABLE receipts ADD COLUMN ...` only for missing columns (`status` has `DEFAULT 'active'`, so old rows are active); it is idempotent. Voiding is one `UPDATE ... WHERE receipt_no = ? AND status = 'active'`, and the row count decides between 200, 409 and 404.
 
-### Tasks 4–5 (not started)
-The finance report and `GET /receipts/{receipt_no}/download` are still to do.
+### Task 4 — finance report (done)
+- **Where:** `app/db.py` (`init_db()`, new `donation_report()`), `app/models.py` (`parse_iso_date()`), `app/services.py` (`build_context()`), `app/utils.py` (`round_money()`), `app/main.py` (`GET /reports/donations`).
+- **What:** `GET /reports/donations?from=YYYY-MM-DD&to=YYYY-MM-DD` returns, for each payment method, the number of **active** receipts and their total, plus the overall totals. Voided receipts are never counted: voiding legacy `YASS-R-997` live took cash from 2 / 1,800.00 to 1 / 300.00. Both ends of the range count. A method with nothing in the range is still listed, with a count of 0. A malformed date, or a `from` after the `to`, returns 422 with a message. Twelve tests added in `tests/test_reports.py`.
+- **Why the schema had to change first:** the report is about *donations*, but the table only ever stored `created_at`. Filtering on that would put a receipt issued today for a September donation into December, and the range in the submission brief would be wrong. So `init_db()` now also adds a `donation_date` column, and the same migration fills old rows with the day they were recorded (`date(created_at)`) — the only date the legacy rows have. New receipts store the requested date. Nothing is guessed for a row whose `created_at` is unreadable; the `date()` call returns NULL there and the row is left alone.
+- **How:** `donation_report()` does the counting, the grouping and the summing in a single SQL statement, as required: a `VALUES` list of the three methods is `LEFT JOIN`ed to `receipts` with `status = 'active'` and the date range in the join condition, so a voided or out-of-range row cannot reach a total, and `GROUP BY` produces one row per method. `LOWER(payment_method)` groups the legacy upper-case rows (`CASH`, `BKASH`, `BANK` — the old code stored `payment_method.upper()`) with the lower-case values, which is also why the report answers in the lower-case names the API accepts. Totals are rounded to 2 decimals with the same half-up helper the receipts use, so the report cannot show `0.30000000000000004`. An index on `donation_date` supports the range scan. `parse_iso_date()` is shared with the request model, so both reject the same input with the same message.
+
+### Task 5 (not started)
+`GET /receipts/{receipt_no}/download` is still to do. `/files` was already made safe as unreported bug 3.
+
+## How the two submission files were produced
+
+Both come from the real service, not from a script. Copy the production database into place, start the app, create one receipt, then read the report:
+
+```bash
+cp sample_data/legacy_receipts.db receipts.db
+uvicorn app.main:app --port 8012
+curl -X POST http://127.0.0.1:8012/receipts \
+     -H "Content-Type: application/json" \
+     --data @sample_data/receipt_new_fields.json      # -> YASS-R-1001
+curl "http://127.0.0.1:8012/reports/donations?from=2026-09-01&to=2026-12-31"
+```
+
+The receipt (`output/YASS-R-1001.docx`) shows the tax exemption line, `2 x 1,015.50` as `2,031.00`, and `BDT 12,031.00` in figures and in words. The report returns 8 active receipts and 32,281.00 in total, split across bank, bkash and cash.
 
 ## Notes on the environment
 

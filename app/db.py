@@ -26,6 +26,7 @@ def init_db(db_path=None):
             total REAL NOT NULL,
             file_path TEXT,
             created_at TEXT NOT NULL,
+            donation_date TEXT,
             status TEXT NOT NULL DEFAULT 'active',
             void_reason TEXT,
             voided_at TEXT
@@ -43,6 +44,18 @@ def init_db(db_path=None):
         conn.execute("ALTER TABLE receipts ADD COLUMN void_reason TEXT")
     if "voided_at" not in columns:
         conn.execute("ALTER TABLE receipts ADD COLUMN voided_at TEXT")
+    if "donation_date" not in columns:
+        conn.execute("ALTER TABLE receipts ADD COLUMN donation_date TEXT")
+    # The finance report filters on the donation date, which old rows do not
+    # have; the day they were recorded is the best available answer. date()
+    # returns NULL for an unreadable created_at, so only real dates are filled.
+    conn.execute(
+        "UPDATE receipts SET donation_date = date(created_at) "
+        "WHERE donation_date IS NULL AND date(created_at) IS NOT NULL"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_receipts_donation_date ON receipts (donation_date)"
+    )
     # A clean database gets a UNIQUE guard on the number. The legacy database
     # already holds four rows numbered YASS-R-1000, so creating the index there
     # would stop the service from starting; it can be added once the migration
@@ -92,8 +105,9 @@ def create_receipt(render, db_path=None):
         receipt_no = _next_number(conn)
         ctx, path = render(receipt_no)
         conn.execute(
-            "INSERT INTO receipts (receipt_no, donor_name, payment_method, total, file_path, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO receipts "
+            "(receipt_no, donor_name, payment_method, total, file_path, created_at, donation_date) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 receipt_no,
                 ctx["donor_name"],
@@ -101,6 +115,7 @@ def create_receipt(render, db_path=None):
                 ctx["payable"],
                 str(path),
                 datetime.now().isoformat(),
+                ctx.get("donation_date_iso"),
             ),
         )
         conn.commit()
@@ -112,12 +127,24 @@ def create_receipt(render, db_path=None):
         conn.close()
 
 
-def save_receipt(receipt_no, donor_name, payment_method, total, file_path, db_path=None):
+def save_receipt(
+    receipt_no, donor_name, payment_method, total, file_path, db_path=None, donation_date=None
+):
     conn = get_connection(db_path)
+    now = datetime.now()
     cur = conn.execute(
-        "INSERT INTO receipts (receipt_no, donor_name, payment_method, total, file_path, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (receipt_no, donor_name, payment_method, total, file_path, datetime.now().isoformat()),
+        "INSERT INTO receipts "
+        "(receipt_no, donor_name, payment_method, total, file_path, created_at, donation_date) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            receipt_no,
+            donor_name,
+            payment_method,
+            total,
+            file_path,
+            now.isoformat(),
+            donation_date or now.date().isoformat(),
+        ),
     )
     conn.commit()
     new_id = cur.lastrowid
@@ -137,6 +164,44 @@ def get_receipt(receipt_no, db_path=None):
     row = conn.execute("SELECT * FROM receipts WHERE receipt_no = ?", (receipt_no,)).fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+def donation_report(start_date, end_date, db_path=None):
+    """Active receipts and their total per payment method, for an inclusive range.
+
+    ``start_date`` and ``end_date`` are YYYY-MM-DD strings. The counting, the
+    grouping and the summing all happen in SQL; voided receipts are left out by
+    the join condition, so they can never reach a total. Methods with no
+    receipt in the range are still listed, with a count of 0.
+    """
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(
+            """
+            WITH methods (name) AS (VALUES ('cash'), ('bkash'), ('bank'))
+            SELECT m.name AS payment_method,
+                   COUNT(r.id) AS receipt_count,
+                   COALESCE(SUM(r.total), 0) AS total_amount
+              FROM methods AS m
+              LEFT JOIN receipts AS r
+                     ON LOWER(r.payment_method) = m.name
+                    AND r.status = 'active'
+                    AND r.donation_date BETWEEN ? AND ?
+             GROUP BY m.name
+             ORDER BY m.name
+            """,
+            (start_date, end_date),
+        ).fetchall()
+    finally:
+        conn.close()
+    methods = [dict(row) for row in rows]
+    return {
+        "from": start_date,
+        "to": end_date,
+        "payment_methods": methods,
+        "total_receipts": sum(m["receipt_count"] for m in methods),
+        "total_amount": sum(m["total_amount"] for m in methods),
+    }
 
 
 def void_receipt(receipt_no, reason, db_path=None):
