@@ -1,0 +1,12 @@
+{
+  "donor_name": "Nusrat Jahan",
+  "email": "nusrat@example.com",
+  "donation_date": "2026-12-02",
+  "payment_method": "bank",
+  "discount_percent": 0,
+  "tax_certificate_no": "NBR-TX-2026-0419",
+  "lines": [
+    {"purpose": "Scholarship fund", "amount": 10000, "quantity": 1},
+    {"purpose": "Library", "amount": 1015.5, "quantity": 2}
+  ]
+}

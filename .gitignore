@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+receipts.db
+output/*.docx
+output/*.pdf

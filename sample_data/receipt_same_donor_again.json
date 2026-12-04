@@ -1,0 +1,9 @@
+{
+  "donor_name": "Rahim Uddin",
+  "donation_date": "2026-12-04",
+  "payment_method": "cash",
+  "notes": "One-time donation",
+  "lines": [
+    {"purpose": "Winter clothes", "amount": 800, "quantity": 1}
+  ]
+}

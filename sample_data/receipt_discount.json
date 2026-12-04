@@ -1,0 +1,9 @@
+{
+  "donor_name": "Farzana Akter",
+  "donation_date": "2026-11-25",
+  "payment_method": "bank",
+  "discount_percent": 10,
+  "lines": [
+    {"purpose": "Workshop seat", "amount": 1250, "quantity": 3}
+  ]
+}

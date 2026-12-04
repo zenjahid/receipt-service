@@ -1,0 +1,61 @@
+"""Money, date and wording helpers for donation receipts."""
+
+from datetime import datetime
+
+ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+TEENS = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
+TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+
+
+def line_total(line):
+    """Total for one receipt line (amount x quantity)."""
+    return line["amount"]
+
+
+def calculate_subtotal(lines):
+    return sum(line_total(l) for l in lines)
+
+
+def apply_discount(subtotal, discount_percent):
+    """Return the amount payable after the discount, rounded to 2 decimals."""
+    if not discount_percent:
+        return round(subtotal, 2)
+    return round(subtotal * discount_percent / 100, 2)
+
+
+def format_money(amount):
+    """1500.5 -> '1,500.50'"""
+    return f"{amount:,.2f}"
+
+
+def parse_date(date_string):
+    """Convert an ISO date 'YYYY-MM-DD' to 'DD/MM/YYYY'."""
+    d = datetime.strptime(date_string, "%Y-%d-%m")
+    return d.strftime("%d/%m/%Y")
+
+
+def _below_thousand(n):
+    words = []
+    if n >= 100:
+        words.append(ONES[n // 100] + " Hundred")
+        n %= 100
+    if n >= 20:
+        words.append(TENS[n // 10])
+        n %= 10
+    if n > 0:
+        words.append(ONES[n])
+    return " ".join(w for w in words if w)
+
+
+def amount_in_words(amount):
+    """1050 -> 'Taka One Thousand Fifty Only' (paisa are ignored)."""
+    n = int(amount)
+    if n == 0:
+        return "Taka Zero Only"
+    parts = []
+    if n >= 1000:
+        parts.append(_below_thousand(n // 1000) + " Thousand")
+        n %= 1000
+    if n:
+        parts.append(_below_thousand(n))
+    return "Taka " + " ".join(parts) + " Only"

@@ -1,0 +1,12 @@
+{
+  "donor_name": "Rahim Uddin",
+  "email": "rahim@example.com",
+  "donation_date": "2026-12-03",
+  "payment_method": "bkash",
+  "discount_percent": 0,
+  "notes": "Monthly sponsorship",
+  "lines": [
+    {"purpose": "Student sponsorship", "amount": 1500, "quantity": 2},
+    {"purpose": "Book fund", "amount": 315, "quantity": 1}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "donor_name": "   ",
+  "email": "not-an-email",
+  "donation_date": "2026-02-30",
+  "payment_method": "crypto",
+  "discount_percent": 80,
+  "lines": [
+    {"purpose": "Refund", "amount": -500, "quantity": 0}
+  ]
+}
