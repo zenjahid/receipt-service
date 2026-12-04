@@ -1,0 +1,65 @@
+# CHANGES.md
+
+Each entry gives **where** the bug was, **why** it happened (the root cause, not the symptom), and **how** it was fixed. One Git commit per bug, in the order below.
+
+## Part 2: the eight reported bugs
+
+### Bug 1 — the server does not start
+- **Where:** `app/services.py`, the module import and the four uses inside `build_context()`.
+- **Why:** it imported `format_bdt` from `app.utils`, but the helper there is named `format_money`. The name never existed, so importing the module raised `ImportError` — uvicorn could not boot and pytest could not even collect the tests.
+- **How:** renamed the import and its four call sites to `format_money`.
+
+### Bug 2 — a 2 x 1,500 sponsorship prints 1,500
+- **Where:** `app/utils.py`, `line_total()`.
+- **Why:** the function is documented as "amount x quantity" but returned `line["amount"]` only. The quantity sent by the client was dropped, and since `calculate_subtotal()` sums these line totals, the subtotal, discount and payable were all wrong for any line with quantity above 1.
+- **How:** return `line["amount"] * line["quantity"]`.
+
+### Bug 3 — a 10% discount shows only 10% of the amount
+- **Where:** `app/utils.py`, `apply_discount()`.
+- **Why:** it returned `subtotal * discount_percent / 100`, which is the amount of the discount, not the amount left to pay. The caller stored that number as the payable, so the receipt showed the discount itself.
+- **How:** return `subtotal - subtotal * discount_percent / 100`.
+
+### Bug 4 — dates crash or show the wrong day and month
+- **Where:** `app/utils.py`, `parse_date()`.
+- **Why:** it parsed with the format `"%Y-%d-%m"` while the input is `YYYY-MM-DD`, so the middle number was read as the day and the last as the month. If the real month was above 12, `strptime` raised `ValueError` (a 500); otherwise the two were silently swapped.
+- **How:** parse with the correct format `"%Y-%m-%d"`.
+
+### Bug 5 — amounts like 1,015 or 12 crash the words line
+- **Where:** `app/utils.py`, `_below_thousand()`.
+- **Why:** the module defines a `TEENS` list but never used it. The function handled numbers below 10 and 20 and above, so 10–19 fell through to `ONES[n]`, and `ONES` only has indices 0–9 — an `IndexError`. Any amount with a 10–19 group (12, 1,015, 3,315…) crashed.
+- **How:** added the missing branch: `elif n >= 10: TEENS[n - 10]`.
+
+### Bug 6 — a receipt without notes crashes
+- **Where:** `app/services.py`, `build_context()`.
+- **Why:** it called `data["notes"].strip()`, but `notes` is `Optional[str] = None` in the model, so an omitted field arrives as `None`, which has no `.strip()`.
+- **How:** `(data.get("notes") or "").strip()` — same pattern the email field already used.
+
+### Bug 7 — after YASS-R-999 every receipt gets the same number
+- **Where:** `app/db.py`, `next_receipt_number()`.
+- **Why:** it used `MAX(receipt_no)` on a **TEXT** column. SQLite compares text, and `"YASS-R-999"` sorts above `"YASS-R-1000"`, so once 1000 was written the maximum stayed 999 and the next number was 1000 forever. Every receipt also overwrote the same `.docx`, because the number is the file name.
+- **How:** compare numbers, not text: `MAX(CAST(SUBSTR(receipt_no, 8) AS INTEGER))`, where 8 is the character after the 7-character `YASS-R-` prefix. As a side effect, rows whose number does not follow the prefix are ignored instead of raising `ValueError`.
+
+### Bug 8 — the Line Total column is empty
+- **Where:** `templates/receipt_template.docx`, the table row inside the `{%tr for line in lines %}` loop.
+- **Why:** the template asked for `{{ line.total }}`, but `build_context()` provides the value as `line_total`. Jinja renders an unknown variable as an empty string, so the cell printed nothing.
+- **How:** renamed the template tag to `{{ line.line_total }}`.
+
+**Test status after these fixes:** 10 of 12 tests pass. The two failures are the unreported bugs below, not regressions.
+
+## Part 2: further problems found (not yet fixed)
+
+- **Security — `/files` serves any file on the machine.** `app/main.py:33-36` passes the caller's `name` straight into `OUTPUT_DIR / name` with no check. `GET /files?name=../README.md` returns the repository README with HTTP 200; an absolute path would read any file the process can open. A missing file also raises an unhandled error and returns 500 instead of 404. *Planned fix:* accept a bare file name only, resolve it, require it to stay inside `output/`, and return 404 when absent.
+- **`_CONTEXT_CACHE` returns the previous donation.** `app/services.py:21` caches the whole context under the donor's name, so a donor's second receipt shows the first receipt's amounts, and two different donors with the same name share data. *Planned fix:* remove the cache.
+- **Money rounds half-to-even.** `round()` turns 2.675 into 2.67 because of binary floats; the finance team expects 2.68. *Planned fix:* `Decimal` with `ROUND_HALF_UP`.
+- **Amount in words drops the paisa** (`1015.50` prints "One Thousand Fifteen Only") **and crashes at 1,000,000** (`IndexError` — the function has a thousands group but no millions). *Planned fix:* make the words agree with the printed figure and handle larger amounts.
+- **Duplicate receipt numbers are not prevented.** The schema has no `UNIQUE` on `receipt_no`, and number allocation and insert are separate connections, so two simultaneous requests can receive the same number. The legacy database already contains four different donations all numbered `YASS-R-1000`, all pointing at the same file — three donors' documents were overwritten. *Planned fix:* add `UNIQUE` after the data is repaired, and allocate and insert in one transaction.
+- **Smaller items:** database connections are not closed when a query raises (no `try/finally`); the database path is hard-coded and `init_db()` runs at import; `created_at` is naive local time, which will matter for the finance report; API responses expose absolute server paths.
+
+## Part 3: extensions
+
+Status: **not started.** This section will list, for each of the five tasks (tax exemption line, input validation, voiding + migration, finance report, safe download) what was completed and what was not, as the README asks.
+
+## Notes on the environment
+
+- The application runs on Python 3.14 in the project's `.venv`.
+- `receipts.db` and generated files in `output/` are ignored by Git; the sample database is read from `sample_data/legacy_receipts.db`.
