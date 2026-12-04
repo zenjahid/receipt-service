@@ -42,6 +42,9 @@ def _below_thousand(n):
     if n >= 20:
         words.append(TENS[n // 10])
         n %= 10
+    elif n >= 10:
+        words.append(TEENS[n - 10])
+        n = 0
     if n > 0:
         words.append(ONES[n])
     return " ".join(w for w in words if w)
